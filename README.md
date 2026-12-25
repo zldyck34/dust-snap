@@ -67,3 +67,7 @@ node --test tests/*.test.mjs
 Person and hand recognition use [MediaPipe](https://github.com/google-ai-edge/mediapipe) by Google, under the Apache License 2.0. See [vendor/README.md](vendor/README.md).
 
 This project is not made or endorsed by Google.
+
+## License
+
+[MIT](LICENSE), except for the files in `vendor`, which are by Google and stay under the [Apache License 2.0](vendor/LICENSE).
