@@ -1,5 +1,4 @@
-// The small control panel on the Meet page. Only you can see it
-// (unless you share this browser tab).
+// Control panel on the Meet page.
 (() => {
   const { state, events, captureRoom, toggle, ear } = globalThis.DustSnap;
   const COUNTDOWN = 5;
@@ -90,14 +89,14 @@
     chrome.storage.local.set({ signsOn: state.signsOn });
     refreshSigns();
   });
+  function signHintText() {
+    if (state.signsFailed) return 'Hand signs did not load. Refresh the page to try again.';
+    if (!state.signsOn) return 'Hand signs are off.';
+    if (!state.signFinder) return 'Hand signs are loading…';
+    return 'Hold a sign for half a second to play its style. For 👇, stick your thumb out too.';
+  }
   function refreshSigns() {
-    signHint.textContent = state.signsFailed
-      ? 'Hand signs did not load. Refresh the page to try again.'
-      : !state.signsOn
-        ? 'Hand signs are off.'
-        : !state.signFinder
-          ? 'Hand signs are loading…'
-          : 'Hold a sign for half a second to play its style. For 👇, stick your thumb out too.';
+    signHint.textContent = signHintText();
     signButton.textContent = state.signsOn ? 'Turn hand signs off' : 'Turn hand signs on';
   }
   function refreshStyle() {
@@ -126,23 +125,25 @@
   let counting = false;
   let thumbOf = null;
 
+  function hintText() {
+    if (!state.room) return `First, save a picture of your room without you in it. You get ${COUNTDOWN} seconds to step out.`;
+    if (state.mode === 'gone') return 'You are hidden. Your microphone still works.';
+    if (state.finderFailed) return 'The person finder did not load, so you will fade out instead. Refresh the page to try again.';
+    return 'Camera moved? Retake the room.';
+  }
+
+  const SNAP_LABELS = { visible: 'Vanish', leaving: 'Snapping…', gone: 'Come back', returning: 'Snapping…' };
+
   function refresh() {
     if (!host.isConnected && document.body) document.body.append(host);
     panel.hidden = state.cameras === 0;
     const moving = state.mode === 'leaving' || state.mode === 'returning';
-    const hidden = state.mode === 'gone';
 
     roomLabel.textContent = state.room ? 'Retake empty room' : 'Save empty room';
     roomButton.disabled = counting || state.mode !== 'visible';
-    snapLabel.textContent = moving ? 'Snapping…' : hidden ? 'Come back' : 'Vanish';
+    snapLabel.textContent = SNAP_LABELS[state.mode];
     snapButton.disabled = counting || moving || !state.room;
-    hint.textContent = !state.room
-      ? `First, save a picture of your room without you in it. You get ${COUNTDOWN} seconds to step out.`
-      : hidden
-        ? 'You are hidden. Your microphone still works.'
-        : state.finderFailed
-          ? 'The person finder did not load, so you will fade out instead. Refresh the page to try again.'
-          : 'Camera moved? Retake the room.';
+    hint.textContent = hintText();
 
     if (state.room && thumbOf !== state.room) {
       thumb.getContext('2d').drawImage(state.room.full, 0, 0, thumb.width, thumb.height);
@@ -151,19 +152,22 @@
     }
   }
 
+  function earHintText() {
+    if (ear.problem === 'mic') return 'I can’t use the microphone. Allow it for Meet, then turn finger snap off and on.';
+    if (ear.teaching) {
+      const retry = ear.problem === 'different' ? 'Those sounded different from each other. Again: ' : '';
+      return `${retry}Snap your fingers (${ear.teaching.length} of ${ear.LESSON_SNAPS} heard). Pause between snaps.`;
+    }
+    if (!ear.lesson) return 'Want to trigger it with a real snap? Teach me yours.';
+    return ear.enabled ? 'Listening for your snap.' : 'Finger snap is off.';
+  }
+
   function refreshEar() {
-    const { teaching, problem, lesson, enabled, LESSON_SNAPS } = ear;
-    earHint.textContent = problem === 'mic'
-      ? 'I can’t use the microphone. Allow it for Meet, then turn finger snap off and on.'
-      : teaching
-        ? (problem === 'different' ? 'Those sounded different from each other. Again: ' : '') +
-          `Snap your fingers (${teaching.length} of ${LESSON_SNAPS} heard). Pause between snaps.`
-        : !lesson
-          ? 'Want to trigger it with a real snap? Teach me yours.'
-          : enabled ? 'Listening for your snap.' : 'Finger snap is off.';
-    teachButton.textContent = teaching ? 'Cancel' : lesson ? 'Teach my snap again' : 'Teach my snap';
-    earButton.textContent = enabled ? 'Turn finger snap off' : 'Turn finger snap on';
-    earButton.hidden = (!lesson && problem !== 'mic') || teaching !== null;
+    earHint.textContent = earHintText();
+    teachButton.textContent = ear.lesson ? 'Teach my snap again' : 'Teach my snap';
+    if (ear.teaching) teachButton.textContent = 'Cancel';
+    earButton.textContent = ear.enabled ? 'Turn finger snap off' : 'Turn finger snap on';
+    earButton.hidden = (!ear.lesson && ear.problem !== 'mic') || ear.teaching !== null;
   }
 
   async function takeRoom() {
@@ -176,7 +180,7 @@
       await new Promise((resolve) => setTimeout(resolve, 1000));
     }
     count.hidden = true;
-    // If the camera was turned off meanwhile, give up instead of waiting forever.
+    // No frame arrives if the camera was turned off meanwhile.
     await Promise.race([captureRoom(), new Promise((resolve) => setTimeout(resolve, 2000))]);
     state.wantRoom = null;
     counting = false;

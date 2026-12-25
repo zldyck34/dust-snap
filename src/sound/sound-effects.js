@@ -1,5 +1,4 @@
-// Makes the sound of each style from scratch, as plain numbers. No recordings are used.
-// The sounds follow the picture: the snap at 0, most of the crumbling around 1 to 2 seconds.
+// Synthesises the sound of each style.
 (() => {
   const SECONDS = 4.4;                 // as long as the effect (see effect.js)
   const TAU = Math.PI * 2;
@@ -17,7 +16,7 @@
     };
   }
 
-  // A filter that lets through what is around "pitch". narrow: 0.3 = wide, 5 = whistling.
+  // State variable filter. narrow is Q.
   function createFilter(rate) {
     let a = 0, b = 0;
     return (input, pitch, narrow) => {
@@ -31,7 +30,6 @@
     };
   }
 
-  // The building blocks. "out" is the sound so far, each one adds to it.
   function toolbox(out, rate, random) {
     const noise = () => random() * 2 - 1;
     const each = (from, to, make) => {
@@ -39,7 +37,7 @@
       for (let i = Math.round(from * rate); i < end; i++) out[i] += make(i / rate, i / rate - from);
     };
     return {
-      noise, each,
+      noise, each, rate, random,
       // A hit: a tone falling from one pitch to another, dying away.
       thump(at, high, low, fade, loud) {
         let turn = 0;
@@ -84,20 +82,20 @@
       wind(0.1, 4.2, (t) => 320 + 900 * hill(0.2, 1.8, 4.2, t), 0.8, (t) => 0.20 * hill(0.1, 1.7, 4.1, t));
     },
     // An electric arc, then shimmering tones that rise with the sparks.
-    energy({ thump, crack, wind, grains, each, noise }) {
+    energy({ thump, crack, wind, grains, each, noise, rate }) {
       crack(0, 3400, 0.8);
       thump(0, 420, 60, 0.14, 0.6);
       let turn = 0, gate = 0;
       each(0, 2.6, (t) => {
-        if (noise() > 1 - 140 / RATE_NOW) gate = Math.abs(noise());
-        turn += (110 + 18 * noise()) / RATE_NOW;
+        if (noise() > 1 - 140 / rate) gate = Math.abs(noise());
+        turn += (110 + 18 * noise()) / rate;
         const buzz = (turn % 1) * 2 - 1;
         return buzz * gate * 0.24 * hill(-0.1, 0.35, 2.5, t);
       });
       [392, 587, 784, 1175, 1568].forEach((pitch, n) => {
         let phase = 0;
         each(0.15 + n * 0.16, 4.1, (t, since) => {
-          phase += (pitch * 2 ** (since * 0.32) * (1 + 0.006 * Math.sin(TAU * (5 + n) * t))) / RATE_NOW;
+          phase += (pitch * 2 ** (since * 0.32) * (1 + 0.006 * Math.sin(TAU * (5 + n) * t))) / rate;
           return Math.sin(TAU * phase) * 0.075 * hill(0.1 + n * 0.16, 1.4 + n * 0.2, 4.0, t) * (0.7 + 0.3 * Math.sin(TAU * (7 + n * 1.7) * t));
         });
       });
@@ -120,7 +118,7 @@
       wind(0, 4.1, (t) => 5200 - 700 * t, 0.7, (t) => 0.16 * hill(-0.15, 1.1, 4.0, t));
     },
     // A failing connection: stuttering tones, noise and silence, then nothing.
-    glitch({ thump, crack, each, noise, random }) {
+    glitch({ thump, crack, each, noise, random, rate }) {
       crack(0, 2800, 0.7);
       thump(0, 240, 50, 0.08, 0.5);
       const beat = 4.4 / (1.8 * 36);    // the steps of the picture's glitch, see shaders.js
@@ -135,7 +133,7 @@
         const loud = (0.16 + 0.20 * trouble) * (1 - 0.85 * smooth(2.5, 3.15, t));
         let kept = 0, count = 0, phase = 0;
         each(t, end, (now, since) => {
-          phase += piece.pitch / RATE_NOW;
+          phase += piece.pitch / rate;
           // Holding each value for a while makes it sound coarse and digital.
           if (count++ % piece.hold === 0) {
             kept = piece.kind < 0.40 ? (phase % 1 < 0.5 ? 1 : -1)
@@ -151,15 +149,12 @@
     },
   };
 
-  let RATE_NOW = 48000;
-  // The finished sound of a style. back: for coming back, the same thing the other way round.
-  function makeSound(style, rate, back) {
-    RATE_NOW = rate;
+  function makeSound(style, rate) {
     const out = new Float32Array(Math.round(SECONDS * rate));
     const random = randomizer(7);
-    (SOUNDS[style] ?? SOUNDS.ember)({ ...toolbox(out, rate, random), random });
+    (SOUNDS[style] ?? SOUNDS.ember)(toolbox(out, rate, random));
 
-    // Remove rumble too low to hear, round off the loudest peaks, and set the volume.
+    // High-pass at 25 Hz, soft clip, normalise.
     let before = 0, steady = 0, peak = 0;
     const keep = Math.exp((-TAU * 25) / rate);
     for (let i = 0; i < out.length; i++) {
@@ -172,7 +167,7 @@
     for (let i = 0; i < out.length; i++) {
       out[i] *= volume * Math.min(i / (rate * 0.0005), 1) * (1 - smooth(SECONDS - 0.3, SECONDS - 0.02, i / rate));
     }
-    return back ? out.reverse() : out;
+    return out;
   }
 
   globalThis.DustSnapSounds = { makeSound, SECONDS };

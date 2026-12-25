@@ -1,24 +1,22 @@
-// Runs inside Meet's own page. When Meet asks for the camera, we get the real
-// camera, hand it to effect.js, and give Meet the edited video instead.
-//
-// effect.js lives in a separate "world" (same page, separate variables), so the
-// two scripts pass the video through a temporary <video> element they can both see.
+// Replaces the camera track that Meet gets. Runs in the page's world.
+// effect.js runs in the isolated world, so the tracks are passed through a <video> element,
+// which both worlds can access.
 (() => {
   const realGetUserMedia = MediaDevices.prototype.getUserMedia;
   const Track = MediaStreamTrack.prototype;
   const realStop = Track.stop;
   const realClone = Track.clone;
 
-  // edited track -> { camera: the real track, live: edited tracks still in use }
+  // edited track -> { camera, output, live: edited tracks in use }
   const links = new WeakMap();
-  // Links with a live camera. Keeps them from being garbage-collected mid-call.
+  // Prevents garbage collection during a call.
   const active = new Set();
 
   function release(track) {
     const link = links.get(track);
     if (!link) return;
     link.live.delete(track);
-    // Last user gone: turn the real camera off, so its light goes off too.
+    // Turns off the camera light.
     if (link.live.size === 0) {
       realStop.call(link.camera);
       realStop.call(link.output);
@@ -34,20 +32,20 @@
     bridge.style.display = 'none';
     bridge.srcObject = new MediaStream([camera]);
     document.documentElement.append(bridge);
-    // effect.js handles this event immediately and replaces bridge.srcObject.
+    // Synchronous: effect.js replaces srcObject before this returns.
     bridge.dispatchEvent(new CustomEvent('dustsnap:camera', { bubbles: true }));
     const output = bridge.srcObject.getVideoTracks()[0];
     bridge.srcObject = null;
     bridge.remove();
     if (!output || output.id === camera.id) return stream;
 
-    // A clone is an ordinary camera track, which is the type Meet expects.
+    // The clone is a plain MediaStreamTrack instead of a generator.
     const edited = realClone.call(output);
     const link = { camera, output, live: new Set([edited]) };
     links.set(edited, link);
     active.add(link);
 
-    // Camera unplugged or taken away: tell Meet, as a real camera would.
+    // stop() does not fire 'ended', so dispatch it for an unplugged camera.
     camera.addEventListener('ended', () => {
       for (const track of [...link.live]) {
         const alreadyEnded = track.readyState === 'ended';
@@ -91,7 +89,7 @@
     return new MediaStream(this.getTracks().map((track) => track.clone()));
   };
 
-  // Meet asks a track about its camera (name, size). Answer from the real one.
+  // The edited track has no camera details of its own.
   for (const name of ['getSettings', 'getCapabilities', 'getConstraints', 'applyConstraints']) {
     const real = Track[name];
     if (!real) continue;

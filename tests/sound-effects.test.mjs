@@ -9,7 +9,7 @@ const RATE = 24000;
 const made = new Map();
 const sound = (id, back = false) => {
   const key = id + back;
-  if (!made.has(key)) made.set(key, makeSound(id, RATE, back));
+  if (!made.has(key)) made.set(key, back ? sound(id).slice().reverse() : makeSound(id, RATE));
   return made.get(key);
 };
 const part = (samples, from, to) => samples.subarray(Math.round(from * RATE), Math.round(to * RATE));
@@ -52,5 +52,5 @@ test('the styles sound clearly different', () => {
 });
 
 test('an unknown style gets the Ember sound', () => {
-  assert.deepEqual(makeSound('nonsense', 8000, false), makeSound('ember', 8000, false));
+  assert.deepEqual(makeSound('nonsense', 8000), makeSound('ember', 8000));
 });

@@ -1,7 +1,6 @@
-// Starts Google's MediaPipe models, one after another. Everything comes from the vendor
-// folder inside this extension. Nothing is fetched from the internet.
+// Loads MediaPipe models from the vendor folder, one at a time.
 (() => {
-  // MediaPipe throws its engine starter away after the first model, so keep hold of it.
+  // MediaPipe deletes ModuleFactory after the first model.
   const starter = globalThis.ModuleFactory;
   const file = (name) => chrome.runtime.getURL('vendor/' + name);
   let queue = Promise.resolve();
@@ -12,7 +11,7 @@
       const modelAssetBuffer = new Uint8Array(await response.arrayBuffer());
       globalThis.ModuleFactory = starter;
       return Vision[kind].createFromOptions(
-        // The starter script is already in place (see manifest.json), so no path for it.
+        // Loaded by manifest.json already, hence no path.
         { wasmLoaderPath: '', wasmBinaryPath: file('vision_wasm_internal.wasm') },
         { ...options, baseOptions: { modelAssetBuffer, delegate: 'GPU' } },
       );

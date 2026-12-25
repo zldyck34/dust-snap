@@ -1,20 +1,15 @@
-// Recognises your finger snap by its sound. No AI model, and nothing is recorded:
-// it keeps only the last fraction of a second of sound in memory.
-//
-// 1. SnapListener notices short, sharp sounds that start suddenly and die quickly.
-// 2. For each one it measures a "shape": how loud it is at 16 different pitches.
-// 3. learnSnap averages the shapes of three of your snaps, and isSnap compares
-//    new sounds with that average.
+// Detects finger snaps. A sharp sound is reduced to its loudness in 16 frequency bands
+// and compared with the average of the user's own snaps.
 (() => {
   const BANDS = 16;
   const LOW_HZ = 400;
   const HIGH_HZ = 7000;
-  const STEP = 0.0025;      // seconds; loudness is measured this often
-  const SUDDEN_DB = 14;     // how far above the room noise a sound must jump
-  const QUIET_DB = -58;     // anything softer than this is ignored
-  const DIES_BY_DB = 18;    // how much it must fade within 1/20 of a second
-  const ALONE = 0.25;       // seconds of peace needed before it (typing has none)
-  const FARTHER_DB = 14;    // how much softer than your lesson a snap may be
+  const STEP = 0.0025;      // seconds
+  const SUDDEN_DB = 14;     // jump above the room noise
+  const QUIET_DB = -58;
+  const DIES_BY_DB = 18;    // fade within 50 ms
+  const ALONE = 0.25;       // seconds of silence before it, rules out typing
+  const FARTHER_DB = 14;    // allowed below the taught loudness
 
   const toDb = (energy) => 10 * Math.log10(energy + 1e-12);
   const average = (list) => list.reduce((a, b) => a + b, 0) / list.length;
@@ -25,18 +20,17 @@
       this.step = Math.round(rate * STEP);
       this.smooth = Math.exp((-2 * Math.PI * 700) / rate);
       this.low = 0;
-      this.samples = [];      // recent sound, without the low rumble
-      this.levels = [];       // loudness of each step of it, in dB
+      this.samples = [];      // high-passed
+      this.levels = [];       // dB per step
       this.partial = 0;
       this.partialCount = 0;
-      this.room = null;       // usual loudness of the room, in dB
+      this.room = null;       // noise floor, dB
       this.steps = 0;
-      this.busyUntil = 0;
       this.lastSharp = -Infinity;
       this.onset = null;
     }
 
-    // Takes new sound, returns the sharp sounds that finished in it.
+    // Returns the sharp sounds that ended in this chunk.
     push(chunk) {
       const heard = [];
       for (const sample of chunk) {
@@ -56,7 +50,6 @@
     #endStep(level) {
       this.levels.push(level);
       this.steps++;
-      // Keep about 0.3 seconds.
       const keep = Math.round(0.3 / STEP);
       if (this.levels.length > keep * 2) {
         this.levels.splice(0, this.levels.length - keep);
@@ -65,15 +58,13 @@
 
       let sound = null;
       if (this.onset === null) {
-        const sudden = this.room !== null && level > this.room + SUDDEN_DB && level > QUIET_DB;
-        if (sudden && this.steps >= this.busyUntil) this.onset = this.steps;
+        if (this.room !== null && level > this.room + SUDDEN_DB && level > QUIET_DB) this.onset = this.steps;
       } else if (this.steps - this.onset >= Math.round(0.11 / STEP)) {
         sound = this.#measure();
         this.onset = null;
-        this.busyUntil = this.steps + 1;
       }
 
-      // Follow the room: quickly down, slowly up, so a snap barely moves it.
+      // Fast down, slow up, so a snap barely raises the floor.
       this.room ??= level;
       const pull = level < this.room ? 0.1 : 0.004;
       this.room += (level - this.room) * pull;
@@ -101,7 +92,7 @@
     }
   }
 
-  // Loudness at 16 pitches, relative to their average, so volume does not matter.
+  // Band levels in dB relative to their mean, so volume does not matter.
   function shapeOf(samples, rate) {
     const size = 2 ** Math.ceil(Math.log2(samples.length));
     const re = new Float64Array(size);
@@ -115,13 +106,13 @@
       if (band >= 0 && band < BANDS) energy[band] += re[i] * re[i] + im[i] * im[i];
     }
     const db = energy.map(toDb);
-    const floor = Math.max(...db) - 25;   // softer parts are mostly room noise
+    const floor = Math.max(...db) - 25;   // below is noise
     const clear = db.map((value) => Math.max(value, floor));
     const middle = average(clear);
     return clear.map((value) => value - middle);
   }
 
-  // Fast Fourier transform: splits a sound into its pitches.
+  // In-place radix-2 FFT.
   function fourier(re, im) {
     const n = re.length;
     for (let i = 1, j = 0; i < n; i++) {
@@ -148,12 +139,12 @@
     }
   }
 
-  // Average difference between two shapes, in dB.
+  // RMS, dB
   function difference(a, b) {
     return Math.sqrt(average(a.map((value, i) => (value - b[i]) ** 2)));
   }
 
-  // Learns from a few snaps. Returns null if they did not sound alike.
+  // Returns null if the snaps are too different.
   function learnSnap(sounds) {
     const shape = Array.from({ length: BANDS }, (_, i) => average(sounds.map((s) => s.shape[i])));
     const widest = Math.max(...sounds.map((s) => difference(s.shape, shape)));
@@ -165,5 +156,5 @@
     return sound.loud > lesson.loud - FARTHER_DB && difference(sound.shape, lesson.shape) <= lesson.limit;
   }
 
-  globalThis.DustSnapSound = { SnapListener, learnSnap, isSnap, difference };
+  globalThis.DustSnapSound = { SnapListener, learnSnap, isSnap };
 })();

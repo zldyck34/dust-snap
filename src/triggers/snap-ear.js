@@ -1,14 +1,13 @@
-// Listens to the microphone for your finger snap. The sound stays in this tab and is
-// thrown away at once. The mic is only open while your camera is on and snapping is on.
+// Listens for snaps while the camera is on, and handles teaching.
 (() => {
   const { state, events } = globalThis.DustSnap;
   const { SnapListener, learnSnap, isSnap } = globalThis.DustSnapSound;
   const LESSON_SNAPS = 3;
 
   const ear = {
-    lesson: null,      // what your snap sounds like
+    lesson: null,
     enabled: true,
-    teaching: null,    // sounds heard so far in a lesson, or null
+    teaching: null,    // sounds heard so far, null when not teaching
     problem: null,     // 'mic' or 'different'
     LESSON_SNAPS,
     startLesson() {
@@ -48,7 +47,7 @@
   async function listen() {
     const current = (session = { closed: false, mic: null });
     try {
-      // Our own copy of the mic. Meet's cleans up sharp noises, which would erase a snap.
+      // Meet's own mic track has noise suppression, which removes snaps.
       current.mic = await navigator.mediaDevices.getUserMedia({
         audio: { noiseSuppression: false, autoGainControl: false, echoCancellation: true },
       });
@@ -76,25 +75,28 @@
     }
   }
 
-  function hear(sound) {
-    if (ear.teaching) {
-      ear.teaching.push(sound);
-      if (ear.teaching.length === LESSON_SNAPS) {
-        const lesson = learnSnap(ear.teaching);
-        ear.problem = lesson ? null : 'different';
-        ear.teaching = lesson ? null : [];
-        if (lesson) {
-          ear.lesson = lesson;
-          ear.enabled = true;
-          chrome.storage.local.set({ lesson, enabled: true });
-        }
+  function teach(sound) {
+    ear.teaching.push(sound);
+    ear.problem = null;
+    if (ear.teaching.length === LESSON_SNAPS) {
+      const lesson = learnSnap(ear.teaching);
+      if (lesson) {
+        ear.lesson = lesson;
+        ear.enabled = true;
+        ear.teaching = null;
+        chrome.storage.local.set({ lesson, enabled: true });
       } else {
-        ear.problem = null;
+        ear.problem = 'different';
+        ear.teaching = [];
       }
-      update();
-    } else if (ear.lesson && ear.enabled && performance.now() > state.quietUntil && isSnap(sound, ear.lesson)) {
-      events.dispatchEvent(new Event('snap'));
     }
+    update();
+  }
+
+  function hear(sound) {
+    if (ear.teaching) return teach(sound);
+    if (!ear.lesson || !ear.enabled || performance.now() <= state.quietUntil) return;
+    if (isSnap(sound, ear.lesson)) events.dispatchEvent(new Event('snap'));
   }
 
   events.addEventListener('change', update);

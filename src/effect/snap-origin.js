@@ -1,21 +1,22 @@
-// Works out where the dust should start (your snapping hand) and in what order it then
-// spreads: along your body, so up the arm first, not straight across the gap to your face.
+// Finds the snapping hand and plans the order in which the body breaks up.
 (() => {
-  const GRID = 128;            // the body map is GRID x GRID spots
-  const W = 320, H = 180;      // size of the small camera pictures (see room-match.js)
-  const KEEP = 4;              // how many recent pictures to compare
-  const MOVED = 6;             // average change in brightness that counts as movement
+  const GRID = 128;
+  const W = 320, H = 180;      // must match shrink() in room-match.js
+  const KEEP = 4;              // frames to compare
+  const MOVED = 6;             // mean brightness change that counts as movement
 
-  // Remembers the last few small pictures, to see what moved.
+  const clamp = (v, low, high) => Math.min(Math.max(v, low), high);
+
   class MotionWatch {
-    constructor() { this.greys = []; }
-    // picture: red, green, blue, unused for each of the W x H pixels.
+    greys = [];
+
     add(picture) {
       const grey = this.greys.length === KEEP ? this.greys.shift() : new Uint8Array(W * H);
       for (let p = 0, i = 0; p < grey.length; p++, i += 4) grey[p] = (picture[i] + 2 * picture[i + 1] + picture[i + 2]) >> 2;
       this.greys.push(grey);
     }
-    // Average change between one picture and the next at this place (0 to 1 across the picture).
+
+    // Mean change between frames at x, y (0 to 1).
     at(x, y) {
       const px = Math.floor(x * W), py = Math.floor(y * H);
       if (this.greys.length < 2 || px < 0 || py < 0 || px >= W || py >= H) return 0;
@@ -26,7 +27,7 @@
     }
   }
 
-  // Shrinks one of the AI's four numbers per spot to the grid, as 0 to 1.
+  // Samples the person mask onto the grid, 0 to 1.
   function layer(person, pick) {
     const { data, size } = person;
     const out = new Float32Array(GRID * GRID);
@@ -41,7 +42,7 @@
   }
   const place = (area, x, y) => [area[0] + ((x + 0.5) / GRID) * area[2], area[1] + ((y + 0.5) / GRID) * area[3]];
 
-  // Average of the spots within "reach" of each spot.
+  // Box blur.
   function blur(map, reach) {
     const pass = (from, step, line) => {
       const to = new Float32Array(from.length);
@@ -56,7 +57,7 @@
     return pass(pass(map, 1, GRID), GRID, GRID);
   }
 
-  // Bare skin that is not on your face and not on your neck, which is always just below it.
+  // Bare skin without face and neck.
   function handSkin(person) {
     const skin = layer(person, (who, hair, clothes, body) => body);
     const face = layer(person, (who, hair, clothes, body) => who - hair - clothes - body);
@@ -77,9 +78,8 @@
     return skin;
   }
 
-  // Where your hand is, as [x, y] from 0 to 1, or null if it is not in view.
-  function findHand(person, watch) {
-    const skin = handSkin(person);
+  // Centre of the strongest movement on hand skin.
+  function movingHand(person, skin, watch) {
     const moved = new Float32Array(GRID * GRID);
     for (let p = 0; p < moved.length; p++) {
       if (skin[p]) moved[p] = Math.min(watch.at(...place(person.area, p % GRID, Math.floor(p / GRID))), 60);
@@ -87,20 +87,20 @@
     const busy = blur(moved, 3);
     let best = 0;
     for (let p = 1; p < busy.length; p++) if (busy[p] > busy[best]) best = p;
-    if (busy[best] >= MOVED) {
-      // The middle of the movement around the busiest spot.
-      const bx = best % GRID, by = Math.floor(best / GRID);
-      let sx = 0, sy = 0, sum = 0;
-      for (let y = Math.max(by - 6, 0); y <= Math.min(by + 6, GRID - 1); y++) {
-        for (let x = Math.max(bx - 6, 0); x <= Math.min(bx + 6, GRID - 1); x++) {
-          const m = moved[y * GRID + x];
-          sx += x * m; sy += y * m; sum += m;
-        }
+    if (busy[best] < MOVED) return null;
+    const bx = best % GRID, by = Math.floor(best / GRID);
+    let sx = 0, sy = 0, sum = 0;
+    for (let y = Math.max(by - 6, 0); y <= Math.min(by + 6, GRID - 1); y++) {
+      for (let x = Math.max(bx - 6, 0); x <= Math.min(bx + 6, GRID - 1); x++) {
+        const m = moved[y * GRID + x];
+        sx += x * m; sy += y * m; sum += m;
       }
-      return place(person.area, sx / sum, sy / sum);
     }
+    return place(person.area, sx / sum, sy / sum);
+  }
 
-    // Nothing moved. Take the biggest patch of such skin, at the end farthest from your middle.
+  // Tip of the largest patch of hand skin: the end farthest from the body's centre.
+  function stillHand(person, skin) {
     const seen = new Uint8Array(GRID * GRID);
     let largest = [];
     for (let first = 0; first < skin.length; first++) {
@@ -130,42 +130,37 @@
     return place(person.area, mean((p) => p % GRID), mean((p) => Math.floor(p / GRID)));
   }
 
-  // For every spot of the grid: when the dust reaches it, from 0 (first) to 1 (last).
-  // start: 'hand' (sweeps from one side if hand is null), 'top' or 'bottom'.
-  function planSpread(person, hand, aspect, start = 'hand') {
-    const { area } = person;
-    const who = layer(person, (value) => value);
-    const [boxX, boxY, boxW, boxH] = person.box ?? [0, 0, 1, 1];
-    if (start !== 'hand') {
-      return who.map((_, p) => {
-        const [, y] = place(area, p % GRID, Math.floor(p / GRID));
-        const down = Math.min(Math.max((y - boxY) / boxH, 0), 1);
-        return start === 'top' ? down : 1 - down;
-      });
-    }
-    if (!hand) {
-      // No hand in view: sweep across from one side, and a little downwards.
-      return who.map((_, p) => {
-        const [x, y] = place(area, p % GRID, Math.floor(p / GRID));
-        const across = Math.min(Math.max((x - boxX) / boxW, 0), 1), down = Math.min(Math.max((y - boxY) / boxH, 0), 1);
-        return across * 0.74 + down * 0.26;
-      });
-    }
+  // Returns [x, y] from 0 to 1, or null if no hand is in view.
+  function findHand(person, watch) {
+    const skin = handSkin(person);
+    return movingHand(person, skin, watch) ?? stillHand(person, skin);
+  }
 
-    // Shortest way from the hand to every spot. Leaving your body costs six times as much,
-    // so the way there runs through your arm.
+  // Straight sweep across the person's box.
+  function sweep({ area, box }, start) {
+    const [boxX, boxY, boxW, boxH] = box ?? [0, 0, 1, 1];
+    return Float32Array.from({ length: GRID * GRID }, (_, p) => {
+      const [x, y] = place(area, p % GRID, Math.floor(p / GRID));
+      const down = clamp((y - boxY) / boxH, 0, 1);
+      if (start === 'top') return down;
+      if (start === 'bottom') return 1 - down;
+      return clamp((x - boxX) / boxW, 0, 1) * 0.74 + down * 0.26;
+    });
+  }
+
+  // Dijkstra from the hand. Leaving the body costs six times as much, so paths follow the arm.
+  function distancesFrom(hand, who, area, aspect) {
     const stepX = (area[2] * aspect) / GRID, stepY = area[3] / GRID;
     const moves = [];
     for (const [dx, dy] of [[1, 0], [0, 1], [1, 1], [1, -1], [2, 1], [1, 2], [2, -1], [1, -2]]) {
       const length = Math.hypot(dx * stepX, dy * stepY);
       moves.push([dx, dy, length], [-dx, -dy, length]);
     }
-    // Float64: rounded distances would keep looking shorter than they are, without end.
+    // Must be Float64. With Float32 rounding, `reached >= way[next]` never settles.
     const way = new Float64Array(GRID * GRID).fill(Infinity);
-    const clampSpot = (v) => Math.min(Math.max(Math.floor(v * GRID), 0), GRID - 1);
+    const clampSpot = (v) => clamp(Math.floor(v * GRID), 0, GRID - 1);
     const first = clampSpot((hand[1] - area[1]) / area[3]) * GRID + clampSpot((hand[0] - area[0]) / area[2]);
     way[first] = 0;
-    // A row of buckets sorted by distance: always continue from the nearest spot.
     const bucketSize = Math.min(stepX, stepY);
     const buckets = [[first]];
     for (let b = 0; b < buckets.length; b++) {
@@ -173,7 +168,7 @@
       if (!bucket) continue;
       for (let n = 0; n < bucket.length; n++) {
         const p = bucket[n], x = p % GRID, y = Math.floor(p / GRID);
-        if (Math.floor(way[p] / bucketSize) < b) continue;   // already done from closer by
+        if (Math.floor(way[p] / bucketSize) < b) continue;
         for (const [dx, dy, length] of moves) {
           const nx = x + dx, ny = y + dy;
           if (nx < 0 || ny < 0 || nx >= GRID || ny >= GRID) continue;
@@ -185,9 +180,17 @@
         }
       }
     }
+    return way;
+  }
 
-    // Turn distance into time. Distances at which there is nothing of you (such as the gap
-    // to a hand held up on its own) take no time, so the dust never seems to pause.
+  // When the dust reaches each grid spot, 0 (first) to 1 (last).
+  // start: 'hand', 'top' or 'bottom'. Without a hand it sweeps sideways.
+  function planSpread(person, hand, aspect, start = 'hand') {
+    if (start !== 'hand' || !hand) return sweep(person, start);
+    const who = layer(person, (value) => value);
+    const way = distancesFrom(hand, who, person.area, aspect);
+
+    // Skip distances with no body in them, or the dust pauses at the gap to a detached hand.
     const STEPS = 400;
     let farthest = 0;
     for (let p = 0; p < way.length; p++) if (who[p] > 0.5) farthest = Math.max(farthest, way[p]);

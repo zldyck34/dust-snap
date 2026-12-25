@@ -1,16 +1,15 @@
-// Plays the sound of an effect to you and to everyone on the call. Runs inside Meet's page.
+// Plays the effect's sound locally and mixes it into the call. Runs in the page's world.
 //
-// Your microphone is left alone almost all the time. Only while an effect plays, Meet's
-// audio is swapped for "your voice + the sound", and right after that swapped back. This
-// happens at the last step before sending, so Meet's noise removal does not erase the sound.
+// The outgoing audio track is only replaced while an effect plays. Doing it at the sender,
+// after Meet's noise removal, keeps the sound from being filtered out.
 (() => {
   const { makeSound, SECONDS } = globalThis.DustSnapSounds;
-  delete globalThis.DustSnapSounds;      // leave nothing behind in Meet's page
-  const IN_CALL = 0.5;                   // volume for the others
-  const HERE = 0.35;                     // volume for you
+  delete globalThis.DustSnapSounds;
+  const IN_CALL = 0.5;                   // gain
+  const HERE = 0.35;
 
-  const calls = new Set();               // open connections of this page
-  const loans = new Map();               // sender -> what we borrowed from it
+  const calls = new Set();
+  const loans = new Map();               // sender -> replaced track
 
   for (const name of ['addTrack', 'addTransceiver', 'setLocalDescription', 'setRemoteDescription']) {
     const real = RTCPeerConnection.prototype[name];
@@ -23,12 +22,12 @@
   const Sender = RTCRtpSender.prototype;
   const realReplace = Sender.replaceTrack;
   const realTrack = Object.getOwnPropertyDescriptor(Sender, 'track');
-  // If Meet changes its audio during an effect, for example when you mute, Meet wins.
+  // Meet may change the track during an effect, for example on mute. Meet wins.
   Sender.replaceTrack = function replaceTrack(track) {
     loans.get(this)?.end();
     return realReplace.call(this, track);
   };
-  // Meanwhile Meet keeps seeing its own audio track here, not ours.
+  // Hide the replacement from Meet.
   Object.defineProperty(Sender, 'track', {
     ...realTrack,
     get() {
@@ -43,9 +42,8 @@
   function bufferFor(style, back) {
     const key = style + (back ? '<' : '>');
     if (!buffers.has(key)) {
-      // Coming back is the same sound the other way round, so it is made only once.
       const samples = back ? bufferFor(style, false).getChannelData(0).slice().reverse()
-        : makeSound(style, ctx.sampleRate, false);
+        : makeSound(style, ctx.sampleRate);
       const buffer = ctx.createBuffer(1, samples.length, ctx.sampleRate);
       buffer.copyToChannel(samples, 0);
       buffers.set(key, buffer);
@@ -57,11 +55,11 @@
     if (ctx) return;
     ctx = new AudioContext({ latencyHint: 'interactive' });
     ctx.suspend();
-    // One at a time with pauses, so Meet does not stutter.
+    // Spread out, each takes up to 100 ms.
     styles.forEach((style, i) => setTimeout(() => bufferFor(style, false), 400 + i * 400));
   }
 
-  // The audio Meet is sending right now, or null if you are muted or not in a call.
+  // Null when muted or not in a call.
   function findVoice() {
     for (const call of calls) {
       if (call.connectionState === 'closed') { calls.delete(call); continue; }
@@ -85,7 +83,7 @@
 
     const loan = {
       track,
-      // Stops our part. Whoever calls this puts the right track back.
+      // Does not restore the track, the caller does.
       end() {
         if (loans.get(sender) !== loan) return false;
         loans.delete(sender);
@@ -95,7 +93,7 @@
       },
     };
     const giveBack = () => { if (loan.end()) realReplace.call(sender, track).catch(() => {}); };
-    // Muting can also just switch the track off. Then the sound must stop as well.
+    // Muting may only disable the track, which fires no event.
     const watch = setInterval(() => { if (!track.enabled || track.readyState !== 'live') giveBack(); }, 50);
     loans.set(sender, loan);
     realReplace.call(sender, mixed).catch(giveBack);
@@ -106,7 +104,7 @@
     prepare([]);
     if (ctx.state !== 'running') {
       await Promise.race([ctx.resume(), new Promise((resolve) => setTimeout(resolve, 200))]);
-      // Without a running mixer your voice would go silent. Better no sound effect.
+      // A suspended context would mute the voice, so skip the sound.
       if (ctx.state !== 'running') return;
     }
     const sound = new AudioBufferSourceNode(ctx, { buffer: bufferFor(style, back) });

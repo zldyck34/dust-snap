@@ -1,16 +1,15 @@
-// Finds you in a camera frame with a small AI model that runs on this computer.
-// For every spot it says how likely it is to be a person, hair, clothes or bare skin
-// other than the face (hands, arms, neck).
+// Finds the person in a frame. For every spot of a 256 x 256 grid it returns four bytes:
+// person, hair, clothes, bare skin (without the face).
 (() => {
-  const SIZE = 256;   // the model looks at 256 x 256 pictures
-  // The model's own numbering. It also reports clothes (4) and other things (5), but on
-  // NVIDIA cards those two come back with garbage in them. The first four are always right,
-  // so clothes are worked out as whatever is a person but not hair or skin.
+  const SIZE = 256;
+  // The model also has clothes (4) and other (5), but reading those returns garbage on
+  // NVIDIA cards. Clothes are derived from the rest instead.
   const BACKGROUND = 0, HAIR = 1, BODY_SKIN = 2, FACE_SKIN = 3;
+
+  const toByte = (v) => Math.min(Math.max(v, 0), 1) * 255;
 
   let loading = null;
 
-  // Loads the model once. Every camera shares it.
   function loadPersonFinder() {
     loading ??= globalThis.DustSnapAI.loadTask('ImageSegmenter', 'selfie_multiclass_256x256.tflite', {
       canvas: new OffscreenCanvas(SIZE, SIZE),
@@ -26,20 +25,19 @@
     const ctx = canvas.getContext('2d');
     let clock = 0;
 
-    // area: the part of the picture to look at [left, top, width, height], 0 to 1.
+    // area: [left, top, width, height], 0 to 1
     function look(frame, area, previous) {
       const w = frame.displayWidth, h = frame.displayHeight;
       ctx.drawImage(frame, area[0] * w, area[1] * h, area[2] * w, area[3] * h, 0, 0, SIZE, SIZE);
-      // Four numbers per spot: person, hair, clothes, bare skin. Fetching them is slow, and the
-      // last three are only needed at the snap, so follow-up looks fetch just the first.
       const data = new Uint8Array(SIZE * SIZE * 4);
       segmenter.segmentForVideo(canvas, (clock += 33), (result) => {
         const part = (i) => result.confidenceMasks[i].getAsFloat32Array();
         const background = part(BACKGROUND);
         if (previous) {
-          // Mixing in a little of the last answer stops the outline from flickering.
+          // Reading masks back is slow, and only the first look needs the materials.
+          // Blending with the last mask reduces flicker.
           for (let p = 0, i = 0; p < background.length; p++, i += 4) {
-            const now = Math.min(Math.max(1 - background[p], 0), 1) * 255;
+            const now = toByte(1 - background[p]);
             data[i] = now + (previous.data[i] - now) * 0.35;
           }
           return;
@@ -49,7 +47,7 @@
           const person = 1 - background[p], skin = body[p] + face[p];
           const values = [person, hair[p], person - hair[p] - skin, body[p]];
           for (let c = 0; c < 4; c++) {
-            data[i + c] = Math.min(Math.max(values[c], 0), 1) * 255;
+            data[i + c] = toByte(values[c]);
           }
         }
       });
@@ -57,11 +55,11 @@
       return { data, area, size: SIZE };
     }
 
-    // The model sometimes sees a bit of "person" in a poster or a dark corner. Keep the
-    // biggest patch and any other large one (a second person, a raised hand). Wipe the rest.
+    // Drops small false positives such as posters. Large separate patches stay, they can be
+    // a second person or a raised hand.
     function keepConnected(data) {
       const total = SIZE * SIZE;
-      const patch = new Int32Array(total);       // which patch each spot belongs to
+      const patch = new Int32Array(total);
       const sizes = [0];
       const stack = new Int32Array(total);
       for (let first = 0; first < total; first++) {
@@ -82,7 +80,7 @@
         sizes.push(count);
       }
       const enough = Math.max(...sizes) * 0.08;
-      // Leave a small margin around what we keep, for soft edges.
+      // Keep a margin for soft edges.
       const near = new Uint8Array(total);
       for (let p = 0; p < total; p++) {
         if (!patch[p] || sizes[patch[p]] < enough) continue;
@@ -96,7 +94,7 @@
       for (let p = 0; p < total; p++) if (!near[p]) data.fill(0, p * 4, p * 4 + 4);
     }
 
-    // The box around the person, 0 to 1 across the whole picture. Null if nobody is there.
+    // Bounding box in picture coordinates, or null.
     function boxOf({ data, area }) {
       let left = SIZE, right = -1, top = SIZE, bottom = -1;
       for (let y = 0; y < SIZE; y++) {
@@ -115,7 +113,7 @@
       ];
     }
 
-    // Zoom in on the person where possible: a tighter view gives a sharper outline.
+    // A tighter crop gives a sharper outline.
     function areaAround(box, frame) {
       const square = Math.min(frame.displayHeight / frame.displayWidth, 1);
       const width = Math.min(Math.max(square, box[2] * 1.4), 1);
@@ -123,16 +121,18 @@
       return [left, 0, width, 1];
     }
 
+    // True when the person is about to move out of a cropped side.
+    function leavesArea([left, , width], area) {
+      const areaRight = area[0] + area[2];
+      return (area[0] > 0.001 && left - area[0] < 0.015) || (areaRight < 0.999 && areaRight - left - width < 0.015);
+    }
+
     const WHOLE = [0, 0, 1, 1];
-    // previous: the last answer for the same camera, or null to start afresh.
+    // previous: last result for this camera, or null
     return function find(frame, previous) {
       let found = previous && look(frame, previous.area, previous);
       let box = found && boxOf(found);
-      // Start again if you are new, gone, or about to leave the zoomed-in area.
-      const nearSide = box && found.area[2] < 1 &&
-        ((found.area[0] > 0.001 && box[0] - found.area[0] < 0.015) ||
-         (found.area[0] + found.area[2] < 0.999 && found.area[0] + found.area[2] - box[0] - box[2] < 0.015));
-      if (!box || nearSide) {
+      if (!box || leavesArea(box, found.area)) {
         found = look(frame, WHOLE, null);
         box = boxOf(found);
         if (box) found = look(frame, areaAround(box, frame), null);

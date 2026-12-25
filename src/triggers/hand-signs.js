@@ -1,14 +1,12 @@
-// Recognises hand signs held up to the camera. The AI model runs on this computer. It finds
-// 21 points on your hand, and the signs are worked out from those.
+// Reads hand signs from MediaPipe's 21 hand landmarks.
 (() => {
-  const SURE = 0.6;             // how certain the model must be
-  const HOLD = 550;             // milliseconds a sign must be held
-  const LET_GO = 400;           // milliseconds without it before it can trigger again
-  const GAP = 300;              // shorter gaps than this do not interrupt a hold
+  const SURE = 0.6;             // minimum score of the model's own label
+  const HOLD = 550;             // ms
+  const LET_GO = 400;           // ms without a sign before the next trigger
+  const GAP = 300;              // ms, longest dropout during a hold
   const USED = new Set(['ILoveYou', 'Inverted_L', 'Thumb_Down', 'Victory']);
 
-  // Reads a sign from which fingers are straight and where they point. The model's own
-  // labels are often unsure, and it does not know the inverted L at all.
+  // The model's labels are unreliable and do not include the inverted L.
   function signFromFingers(points, aspect) {
     const at = (i) => [points[i].x * aspect, points[i].y];
     const apart = (a, b) => Math.hypot(at(a)[0] - at(b)[0], at(a)[1] - at(b)[1]);
@@ -16,28 +14,28 @@
       const length = apart(from, to) || 1e-6;
       return [(at(to)[0] - at(from)[0]) / length, (at(to)[1] - at(from)[1]) / length];
     };
-    const alike = (a, b) => a[0] * b[0] + a[1] * b[1];   // 1 = same direction, 0 = square, -1 = opposite
+    const alike = (a, b) => a[0] * b[0] + a[1] * b[1];   // cosine
     const palm = apart(0, 9);
 
-    // Knuckles of the index, middle, ring and little finger. Tip and middle joint follow them.
-    const straight = [5, 9, 13, 17].map((k) => apart(k, k + 3) > palm * 0.55 && apart(0, k + 3) > apart(0, k + 1) * 1.1);
-    const curled = [5, 9, 13, 17].map((k) => apart(0, k + 3) < apart(0, k + 1) * 0.97);
-    const [index, middle, ring, little] = straight;
+    // Finger bases: index, middle, ring, little. +1 is the middle joint, +3 the tip.
+    const bases = [5, 9, 13, 17];
+    const straight = bases.map((k) => apart(k, k + 3) > palm * 0.55 && apart(0, k + 3) > apart(0, k + 1) * 1.1);
+    const curled = bases.map((k) => apart(0, k + 3) < apart(0, k + 1) * 0.97);
     const only = (...up) => [0, 1, 2, 3].every((f) => (up.includes(f) ? straight[f] : curled[f]));
 
-    const across = direction(5, 17);          // from the index finger towards the little one
+    const across = direction(5, 17);          // index to little finger
     const thumb = direction(2, 4), first = direction(5, 8);
     const thumbOut = apart(4, 5) > palm * 0.4 && alike(thumb, across) < -0.5;
 
-    if (index && only(0) && first[1] > 0.8 && thumbOut && Math.abs(alike(first, thumb)) < 0.64) return 'Inverted_L';
-    if (index && middle && only(0, 1) && first[1] < -0.7 && apart(8, 12) > apart(5, 9) * 1.5) return 'Victory';
-    if (index && little && only(0, 3) && first[1] < -0.7 && thumbOut) return 'ILoveYou';
-    if (!ring && only() && thumb[1] > 0.8 && apart(2, 4) > palm * 0.4 && at(4)[1] > Math.max(...[5, 9, 13, 17].map((k) => at(k)[1]))) return 'Thumb_Down';
+    if (only(0) && first[1] > 0.8 && thumbOut && Math.abs(alike(first, thumb)) < 0.64) return 'Inverted_L';
+    if (only(0, 1) && first[1] < -0.7 && apart(8, 12) > apart(5, 9) * 1.5) return 'Victory';
+    if (only(0, 3) && first[1] < -0.7 && thumbOut) return 'ILoveYou';
+    const lowest = Math.max(...bases.map((k) => at(k)[1]));
+    if (only() && thumb[1] > 0.8 && apart(2, 4) > palm * 0.4 && at(4)[1] > lowest) return 'Thumb_Down';
     return null;
   }
 
-  // Turns the model's answer into { sign, at }. sign is null for a hand showing nothing we
-  // use, at is where the fingertips are. Null if there is no hand.
+  // Returns { sign, at }, or null without a hand. sign may be null, at is the fingertips.
   function readSign(result, aspect) {
     const points = result.landmarks[0];
     if (!points) return null;
@@ -48,19 +46,18 @@
     return { sign, at: [middle('x'), middle('y')] };
   }
 
-  // Decides when a sign has been held on purpose. Give it every reading, with the time.
+  // Fires once when a sign is held for HOLD ms.
   class SignHold {
-    #sign = null;               // the sign being held
+    #sign = null;
     #since = 0;
-    #last = 0;                  // when it was last seen
-    #waiting = false;           // already triggered: wait until the hand lets go
+    #last = 0;
+    #waiting = false;           // fired, not let go yet
     #emptySince = null;
 
     update(sign, now) {
       if (!USED.has(sign)) sign = null;
       if (this.#waiting) {
-        // Only readings that show no sign count as letting go. Silence does not, because
-        // nobody looks at your hand while an effect is playing.
+        // A pause in updates is not letting go: there are none while an effect plays.
         if (sign) this.#emptySince = null;
         else if (now - (this.#emptySince ??= now) >= LET_GO) this.#waiting = false;
         return null;
@@ -79,11 +76,8 @@
     }
   }
 
-  // The hand finder shrinks whatever it is shown to a tiny square, so in a whole camera
-  // picture it misses small hands. It also misses some hands that are not upright, such as a
-  // thumb down seen from the palm side. So show it square parts of the picture, also turned.
-  // A view is a square: its left and width are parts of the picture's width, its top and
-  // height parts of the picture's height. It may stick out. turn is in degrees.
+  // The hand detector works on a small square and misses small, sideways or upside-down
+  // hands. Give it square crops, also rotated. Units are fractions of the picture.
   function viewsFor(aspect) {
     const square = (left, width) => ({ left, width, top: (1 - width * aspect) / 2, height: width * aspect });
     const width = Math.min(1 / aspect, 1);
@@ -95,20 +89,17 @@
     ];
   }
 
-  // Where a point of a view is in the whole picture.
   function toPicture(point, view) {
     const angle = (-view.turn * Math.PI) / 180;
     const x = point.x - 0.5, y = point.y - 0.5;
     return {
       x: view.left + (x * Math.cos(angle) - y * Math.sin(angle) + 0.5) * view.width,
       y: view.top + (x * Math.sin(angle) + y * Math.cos(angle) + 0.5) * view.height,
-      z: point.z,
     };
   }
 
-  // Goes through the views, two at a time, until look(view) finds a hand. Stays with that
-  // view while it can read a sign there. The points on a hand need a few looks to settle, so
-  // an unreadable hand gets three more. Then it is probably cut off or upside down: move on.
+  // Tries two views per call and stays with one that shows a readable hand.
+  // Landmarks take a few frames to settle, hence the patience.
   function createScanner(views, look) {
     let next = 0, current = null, patience = 0;
     return () => {
@@ -119,7 +110,7 @@
         if (patience <= 0) current = null;
         return found;
       }
-      for (let i = 0; i < Math.min(2, views.length); i++) {
+      for (let i = 0; i < 2; i++) {
         const view = views[next++ % views.length];
         const found = look(view);
         if (found) {
@@ -133,7 +124,6 @@
   }
 
   let loading = null;
-  // Loads the model once and returns look(frame): what your hand shows in this frame.
   function loadSignFinder() {
     loading ??= (async () => {
       const recognizer = await globalThis.DustSnapAI.loadTask('GestureRecognizer', 'gesture_recognizer.task', {
@@ -143,8 +133,7 @@
       const canvas = new OffscreenCanvas(SIZE, SIZE);
       const ctx = canvas.getContext('2d');
       let clock = 0;
-      // The first hand it sees takes a third of a second. Show it a pretend one now, so your
-      // video does not freeze when you first raise your hand.
+      // The first detection takes about 300 ms. Trigger it now with an emoji hand.
       ctx.font = '260px "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif';
       ctx.fillStyle = '#a89d8a';
       ctx.fillRect(0, 0, SIZE, SIZE);
@@ -164,7 +153,7 @@
         if (!result.landmarks[0]) return null;
         return readSign({
           landmarks: [result.landmarks[0].map((point) => toPicture(point, view))],
-          // The model's labels only make sense if it saw the hand the right way up.
+          // Labels are wrong for rotated views.
           gestures: view.turn === 0 ? result.gestures : [],
         }, w / h);
       }

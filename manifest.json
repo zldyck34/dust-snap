@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Dust Snap for Google Meet",
-  "version": "2.6.0",
+  "version": "2.6.1",
   "description": "Snap your fingers to crumble into dust on Google Meet. Snap again to fly back together.",
   "minimum_chrome_version": "111",
   "permissions": [
