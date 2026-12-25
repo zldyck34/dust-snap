@@ -1,0 +1,41 @@
+{
+  "manifest_version": 3,
+  "name": "Dust Snap for Google Meet",
+  "version": "2.4.0",
+  "description": "Snap your fingers to crumble into dust on Google Meet. Snap again to fly back together.",
+  "minimum_chrome_version": "111",
+  "permissions": ["storage"],
+  "content_scripts": [
+    {
+      "matches": ["https://meet.google.com/*"],
+      "js": [
+        "vendor/vision_wasm_internal.js",
+        "vendor/vision_bundle.js",
+        "ai-loader.js",
+        "person-finder.js",
+        "hand-signs.js",
+        "room-match.js",
+        "snap-origin.js",
+        "styles.js",
+        "shaders.js",
+        "effect.js",
+        "snap-detector.js",
+        "snap-ear.js",
+        "panel.js"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["https://meet.google.com/*"],
+      "js": ["camera-hook.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "matches": ["https://meet.google.com/*"],
+      "resources": ["vendor/vision_wasm_internal.wasm", "vendor/selfie_multiclass_256x256.tflite", "vendor/gesture_recognizer.task"]
+    }
+  ]
+}

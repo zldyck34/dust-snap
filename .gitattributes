@@ -1,0 +1,5 @@
+* text=auto eol=lf
+vendor/** -text
+*.tflite binary
+*.task binary
+*.wasm binary
