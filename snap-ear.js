@@ -92,7 +92,7 @@
         ear.problem = null;
       }
       update();
-    } else if (ear.lesson && ear.enabled && isSnap(sound, ear.lesson)) {
+    } else if (ear.lesson && ear.enabled && performance.now() > state.quietUntil && isSnap(sound, ear.lesson)) {
       events.dispatchEvent(new Event('snap'));
     }
   }

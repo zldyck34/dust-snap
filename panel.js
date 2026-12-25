@@ -33,7 +33,8 @@
     button.fold { border: 0; padding: 2px 8px; }
     kbd { font: inherit; opacity: .75; }
     .styles { display: grid; grid-template-columns: repeat(5, 1fr); justify-items: center; gap: 4px 0; }
-    .styles span { grid-column: 1 / -1; justify-self: start; color: #c9bba9; }
+    .styles span { grid-column: 1 / 4; justify-self: start; align-self: center; color: #c9bba9; }
+    .styles button.sound { grid-column: 4 / -1; justify-self: end; padding: 2px 8px; font-size: 12px; white-space: nowrap; }
     .styles i { font-style: normal; font-size: 15px; line-height: 1.2; }
     button.swatch { width: 24px; height: 24px; padding: 0; border-radius: 50%; border: 2px solid #1d1a17; outline: 1px solid #5c4a38; }
     button.swatch:hover { outline-color: #f4ece2; }
@@ -75,7 +76,13 @@
     return button;
   });
   const icons = STYLES.map(({ icon }) => el('i', { textContent: icon, ariaHidden: 'true' }));
-  const styleRow = el('div', { className: 'styles' }, styleName, ...swatches, ...icons);
+  const soundButton = el('button', { type: 'button', className: 'sound', title: 'Everyone on the call hears the sound, unless you are muted' });
+  soundButton.addEventListener('click', () => {
+    state.soundOn = !state.soundOn;
+    chrome.storage.local.set({ soundOn: state.soundOn });
+    refreshStyle();
+  });
+  const styleRow = el('div', { className: 'styles' }, styleName, soundButton, ...swatches, ...icons);
   const signHint = el('p');
   const signButton = el('button', { type: 'button' });
   signButton.addEventListener('click', () => {
@@ -95,7 +102,8 @@
   }
   function refreshStyle() {
     const chosen = styleOf(state.style);
-    styleName.textContent = 'Picked: ' + chosen.name;
+    styleName.textContent = chosen.name;
+    soundButton.textContent = state.soundOn ? '🔊 Sound on' : '🔇 Sound off';
     swatches.forEach((button, i) => { button.ariaPressed = String(STYLES[i] === chosen); });
   }
 
@@ -203,9 +211,10 @@
   events.addEventListener('snap', snap);
   refreshEar();
   refreshStyle();
-  chrome.storage.local.get(['style', 'signsOn']).then((saved) => {
+  chrome.storage.local.get(['style', 'signsOn', 'soundOn']).then((saved) => {
     if (saved.style) state.style = styleOf(saved.style).id;
     state.signsOn = saved.signsOn ?? true;
+    state.soundOn = saved.soundOn ?? true;
     refreshStyle();
     refreshSigns();
   });

@@ -2,7 +2,7 @@
 
 Snap your fingers on a Google Meet call and crumble into dust. Snap again and fly back together.
 
-A browser extension for Brave, Chrome and other Chromium browsers. It edits your camera picture before Meet gets it, so everyone on the call sees the effect. Everything runs on your own computer.
+A browser extension for Brave, Chrome and other Chromium browsers. It edits your camera picture before Meet gets it, so everyone on the call sees the effect. Each style also has its own sound, which everyone hears. Everything runs on your own computer.
 
 ## Styles
 
@@ -37,6 +37,7 @@ The browser runs the extension from that folder, so keep the folder where it is.
 - Keep the camera still. If it moves a lot, press `Alt+B` again.
 - Turn off Meet's own background effects.
 - Your microphone stays on while you are hidden.
+- The sound is sent only while you are unmuted. Turn it off with **Sound on** in the panel.
 - Everybody in the picture turns to dust, not only you.
 - 👎 is found less reliably when your curled fingers face the camera.
 
@@ -54,6 +55,7 @@ The browser runs the extension from that folder, so keep the folder where it is.
 - `snap-origin.js` finds your snapping hand and plans how the dust spreads through your body.
 - `snap-detector.js` and `snap-ear.js` recognise the sound of your snap.
 - `hand-signs.js` reads hand signs.
+- `sound-effects.js` makes the sounds from scratch, without recordings. `sound-mixer.js` adds them to your voice, only while an effect plays.
 - `styles.js`, `shaders.js` and `effect.js` draw the effect on the graphics card with WebGL2.
 
 Run the tests with Node.js:

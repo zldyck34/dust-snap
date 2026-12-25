@@ -30,6 +30,8 @@
     style: STYLES[0].id,    // the style picked in the panel (styles.js)
     playing: STYLES[0].id,  // the style of the effect running now. A hand sign plays its own
     signsOn: true,          // react to hand signs
+    soundOn: true,          // play the sound of each style, also to the call
+    quietUntil: 0,          // until then, a snap is probably our own sound
     signFinder: null,       // reads hand signs, once that AI has loaded
     signsFailed: false,
     fingers: null,          // where your fingertips were last seen, and when: { at, time }
@@ -38,11 +40,17 @@
   const events = new EventTarget();
   const changed = () => events.dispatchEvent(new Event('change'));
 
+  // sound-mixer.js lives in Meet's own part of the page, so it gets its orders as events.
+  function sendToMixer(message) {
+    document.dispatchEvent(new CustomEvent('dustsnap:sound', { detail: JSON.stringify(message) }));
+  }
+
   function saveRoom(frame) {
     const full = new OffscreenCanvas(frame.displayWidth, frame.displayHeight);
     full.getContext('2d').drawImage(frame, 0, 0, full.width, full.height);
     state.room = { full, small: shrink(full) };
     state.match = null;
+    if (state.soundOn) sendToMixer({ prepare: STYLES.map((style) => style.id) });
   }
 
   // How far through the dissolve we are: 0 = fully visible, END = fully gone.
@@ -57,6 +65,7 @@
     if (state.mode === 'leaving') state.mode = 'gone';
     else if (state.mode === 'returning') state.mode = 'visible';
     else return;
+    state.quietUntil = now + 800;
     changed();
   }
 
@@ -350,6 +359,7 @@
                 // so the flash at the snap is never skipped.
                 state.ready = true;
                 state.startedAt = performance.now();
+                if (state.soundOn) sendToMixer({ style: state.playing, back: state.mode === 'returning' });
               }
             } catch (err) {
               console.warn('[Dust Snap] Effect failed, showing the empty room:', err);
