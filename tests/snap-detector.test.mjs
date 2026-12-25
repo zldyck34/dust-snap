@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import '../snap-detector.js';
+import '../src/triggers/snap-detector.js';
 import { randomizer, recording, snap, clap, keyPress, deskThump, syllable } from './sounds.mjs';
 
 const { SnapListener, learnSnap, isSnap } = globalThis.DustSnapSound;

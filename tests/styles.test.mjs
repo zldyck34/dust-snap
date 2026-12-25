@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import '../styles.js';
-import '../shaders.js';
+import '../src/effect/styles.js';
+import '../src/effect/shaders.js';
 
 const { STYLES, styleOf } = globalThis.DustSnapStyles;
 const code = Object.values(globalThis.DustSnapShaders).join('\n');

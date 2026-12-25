@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import '../styles.js';
-import '../sound-effects.js';
+import '../src/effect/styles.js';
+import '../src/sound/sound-effects.js';
 
 const { makeSound, SECONDS } = globalThis.DustSnapSounds;
 const { STYLES } = globalThis.DustSnapStyles;

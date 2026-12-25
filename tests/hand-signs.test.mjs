@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import '../styles.js';
-import '../hand-signs.js';
+import '../src/effect/styles.js';
+import '../src/triggers/hand-signs.js';
 
 const { SignHold, readSign, viewsFor, toPicture, createScanner } = globalThis.DustSnapSigns;
 const { STYLES } = globalThis.DustSnapStyles;

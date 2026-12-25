@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import '../snap-origin.js';
+import '../src/effect/snap-origin.js';
 
 const { MotionWatch, findHand, planSpread, GRID } = globalThis.DustSnapOrigin;
 const SIZE = 256, W = 320, H = 180;

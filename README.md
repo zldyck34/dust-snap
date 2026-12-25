@@ -1,75 +1,82 @@
 # Dust Snap for Google Meet
 
-Snap your fingers on a Google Meet call and crumble into dust. Snap again and fly back together.
+**Snap your fingers on a Google Meet call and crumble into dust. Snap again and fly back together.**
 
-A browser extension for Brave, Chrome and other Chromium browsers. It edits your camera picture before Meet gets it, so everyone on the call sees the effect. Each style also has its own sound, which everyone hears. Everything runs on your own computer.
+![Ember: glowing cracks spread from the hand while the body turns to dust](docs/images/ember.jpg)
 
-## Styles
+A browser extension for Brave, Chrome and other Chromium browsers. Everyone on the call sees and hears the effect. It all runs on your own computer.
 
-| Style | Hand sign | What happens |
+## Pick a style
+
+| | | |
 |---|---|---|
-| Ember | 🫰 finger snap | Glowing cracks spread from your hand, and you break into flakes, dust and sparks |
-| Blue energy | 🤟 | Electric cracks, then you stream upwards in blue sparks |
-| Black smoke | upside-down L (index finger down, thumb out) | Smoke swallows you from the bottom up |
-| Golden sand | 👎 | You turn to sand and pour down |
-| Digital glitch | ✌️ | You break up like a failing video call |
+| ![Ember](docs/images/ember.jpg) | **Ember**<br>Cracks, dust and sparks | 🫰 Finger snap |
+| ![Blue energy](docs/images/blue-energy.jpg) | **Blue energy**<br>You stream upwards in blue sparks | 🤟 |
+| ![Black smoke](docs/images/black-smoke.jpg) | **Black smoke**<br>Smoke swallows you from below | Upside-down L: index finger down, thumb out |
+| ![Golden sand](docs/images/golden-sand.jpg) | **Golden sand**<br>You turn to sand and pour down | 👎 |
+| ![Digital glitch](docs/images/digital-glitch.jpg) | **Digital glitch**<br>You break up like a bad video call | ✌️ |
 
-Coming back plays the style in reverse. A finger snap or `Alt+V` plays whichever style is picked in the panel, and each hand sign plays its own.
+Each hand sign plays its own style. A finger snap or `Alt+V` plays the one you picked in the panel. The pictures show a drawn test person.
 
 ## Install
 
-1. Click **Code > Download ZIP** above and unzip it, or clone this repository.
+1. Click **Code > Download ZIP** at the top of this page and unzip it.
 2. Open `brave://extensions` or `chrome://extensions` and turn on **Developer mode**.
-3. Click **Load unpacked** and choose the unzipped folder.
+3. Click **Load unpacked** and choose the unzipped folder, the one with `manifest.json` in it.
 4. Refresh Google Meet if it is already open.
 
-The browser runs the extension from that folder, so keep the folder where it is.
+Keep the folder where it is, because the browser runs the extension from there.
 
 ## Use
 
-1. Join a Meet with your camera on. The Dust Snap panel appears at the bottom left. Only you can see it, unless you share that tab.
+1. Join a Meet with your camera on. A small Dust Snap panel appears at the bottom left. Only you see it, unless you share that tab.
 2. Press `Alt+B` and step out of view. After 5 seconds it saves a picture of your empty room.
-3. Click **Teach my snap** and snap three times. This is needed only once.
-4. Snap, hold up a hand sign for half a second, or press `Alt+V`.
+3. Click **Teach my snap** and snap three times. You do this only once.
+4. Snap, or hold up a hand sign for half a second.
 
-### Tips
+To come back, do the same again.
 
-- Keep the camera still. If it moves a lot, press `Alt+B` again.
-- Turn off Meet's own background effects.
-- Your microphone stays on while you are hidden.
-- The sound is sent only while you are unmuted. Turn it off with **Sound on** in the panel.
-- Everybody in the picture turns to dust, not only you.
-- 👎 is found less reliably when your curled fingers face the camera.
+## If something goes wrong
+
+| Problem | Try this |
+|---|---|
+| The background looks wrong | The camera moved. Press `Alt+B` again. |
+| It clashes with another effect | Turn off Meet's own background effects. |
+| Your snap is missed | Click **Teach my snap again** from where you normally sit. |
+| 👎 is missed | Turn your wrist so your curled fingers do not face the camera. |
+| It goes off by accident | Turn off hand signs or finger snap in the panel. |
+| Nobody hears the sound | You may be muted. The sound is sent only while you are not. |
+
+Your microphone stays on while you are hidden, and everybody in the picture turns to dust, not only you.
 
 ## Privacy
 
-- Video, sound and the picture of your room stay in the browser tab. The extension sends them nowhere except, as usual, your edited video to Meet.
-- The snap listener keeps a fraction of a second of sound in memory. Only a short description of how your snap sounds is saved.
-- Google's MediaPipe library normally sends usage statistics to Google. That is switched off in the copy included here.
+Your video, your voice and the picture of your room stay in the browser tab. The extension sends them nowhere. Meet gets the edited video, as it normally gets your camera. Google's MediaPipe library normally reports usage statistics to Google, and that is switched off here.
 
-## How it works
-
-- `camera-hook.js` hands Meet the edited video in place of the camera.
-- `person-finder.js` finds you in the picture, and tells hair, skin and clothes apart.
-- `room-match.js` keeps the saved room matched to the live light and camera position.
-- `snap-origin.js` finds your snapping hand and plans how the dust spreads through your body.
-- `snap-detector.js` and `snap-ear.js` recognise the sound of your snap.
-- `hand-signs.js` reads hand signs.
-- `sound-effects.js` makes the sounds from scratch, without recordings. `sound-mixer.js` adds them to your voice, only while an effect plays.
-- `styles.js`, `shaders.js` and `effect.js` draw the effect on the graphics card with WebGL2.
-
-Run the tests with Node.js:
+## For developers
 
 ```
-node --test tests/*.test.mjs
+manifest.json   what the browser loads, and in which order
+src/            the code of the extension
+  camera/       gives Meet the edited video in place of the camera
+  ai/           finds you in the picture
+  triggers/     recognises finger snaps and hand signs
+  effect/       draws the styles
+  sound/        makes the sounds and adds them to the call
+  panel/        the small control panel
+tests/          automatic tests
+docs/           how it works, and the pictures above
+vendor/         Google's MediaPipe files
 ```
 
-## Credits
+[How it works](docs/how-it-works.md) explains the journey of a camera frame and what each file does.
 
-Person and hand recognition use [MediaPipe](https://github.com/google-ai-edge/mediapipe) by Google, under the Apache License 2.0. See [vendor/README.md](vendor/README.md).
+There is nothing to build. Change a file, click reload on the extensions page and refresh Meet. Run the tests with [Node.js](https://nodejs.org) 22 or newer:
 
-This project is not made or endorsed by Google.
+```
+npm test
+```
 
 ## License
 
-[MIT](LICENSE), except for the files in `vendor`, which are by Google and stay under the [Apache License 2.0](vendor/LICENSE).
+[MIT](LICENSE). The files in `vendor` are by Google, under the [Apache License 2.0](vendor/README.md). This project is not made or endorsed by Google.

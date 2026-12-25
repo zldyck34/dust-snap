@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import '../room-match.js';
+import '../src/effect/room-match.js';
 
 const { includeMissed, W, H, CELLS_X, CELLS_Y } = globalThis.DustSnapRoom;
 const SIZE = 256;

@@ -1,41 +1,57 @@
 {
   "manifest_version": 3,
   "name": "Dust Snap for Google Meet",
-  "version": "2.5.0",
+  "version": "2.6.0",
   "description": "Snap your fingers to crumble into dust on Google Meet. Snap again to fly back together.",
   "minimum_chrome_version": "111",
-  "permissions": ["storage"],
+  "permissions": [
+    "storage"
+  ],
   "content_scripts": [
     {
-      "matches": ["https://meet.google.com/*"],
+      "matches": [
+        "https://meet.google.com/*"
+      ],
       "js": [
         "vendor/vision_wasm_internal.js",
         "vendor/vision_bundle.js",
-        "ai-loader.js",
-        "person-finder.js",
-        "hand-signs.js",
-        "room-match.js",
-        "snap-origin.js",
-        "styles.js",
-        "shaders.js",
-        "effect.js",
-        "snap-detector.js",
-        "snap-ear.js",
-        "panel.js"
+        "src/ai/ai-loader.js",
+        "src/ai/person-finder.js",
+        "src/triggers/hand-signs.js",
+        "src/effect/room-match.js",
+        "src/effect/snap-origin.js",
+        "src/effect/styles.js",
+        "src/effect/shaders.js",
+        "src/effect/effect.js",
+        "src/triggers/snap-detector.js",
+        "src/triggers/snap-ear.js",
+        "src/panel/panel.js"
       ],
       "run_at": "document_start"
     },
     {
-      "matches": ["https://meet.google.com/*"],
-      "js": ["sound-effects.js", "sound-mixer.js", "camera-hook.js"],
+      "matches": [
+        "https://meet.google.com/*"
+      ],
+      "js": [
+        "src/sound/sound-effects.js",
+        "src/sound/sound-mixer.js",
+        "src/camera/camera-hook.js"
+      ],
       "run_at": "document_start",
       "world": "MAIN"
     }
   ],
   "web_accessible_resources": [
     {
-      "matches": ["https://meet.google.com/*"],
-      "resources": ["vendor/vision_wasm_internal.wasm", "vendor/selfie_multiclass_256x256.tflite", "vendor/gesture_recognizer.task"]
+      "matches": [
+        "https://meet.google.com/*"
+      ],
+      "resources": [
+        "vendor/vision_wasm_internal.wasm",
+        "vendor/selfie_multiclass_256x256.tflite",
+        "vendor/gesture_recognizer.task"
+      ]
     }
   ]
 }
